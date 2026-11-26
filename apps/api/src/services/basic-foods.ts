@@ -22,8 +22,8 @@ export const BASIC_FOODS: readonly BasicFood[] = [
   { id: 'yogurt', name: 'Iogurt', specification: 'Natural sense sucre, 6 × 125 g' },
 ];
 
-export const BASIC_CHAINS = ['mercadona', 'consum', 'carrefour', 'dia', 'bonpreu', 'ametller', 'caprabo'] as const;
-export const ACTIVE_BASIC_CHAINS = ['mercadona', 'consum', 'caprabo', 'ametller'] as const;
+export const BASIC_CHAINS = ['mercadona', 'consum', 'carrefour', 'dia', 'bonpreu', 'ametller', 'caprabo', 'bonarea'] as const;
+export const ACTIVE_BASIC_CHAINS = ['mercadona', 'consum', 'bonarea', 'caprabo', 'ametller'] as const;
 
 export interface BasicReference {
   foodId: string;
@@ -134,7 +134,41 @@ export const AMETLLER_BASICS: readonly BasicReference[] = [
     sourceUrl: 'https://www.ametllerorigen.com/ca/iogurt-natural-essencials-125g-4u/59069.html' },
 ];
 
-export const BASIC_REFERENCES = { mercadona: MERCADONA_BASICS, consum: CONSUM_BASICS, caprabo: CAPRABO_BASICS, ametller: AMETLLER_BASICS };
+export const BONAREA_BASICS: readonly BasicReference[] = [
+  { foodId: 'milk', productId: 'bonarea-13_9103', name: 'Leche semidesnatada', amount: 1.5, unit: 'l',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/leche-semidesnatada/13_9103' },
+  { foodId: 'rice', productId: 'bonarea-13_0091339', name: 'Arroz redondo la Fallera', amount: 1, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/arroz-redondo-la-fallera/13_0091339' },
+  { foodId: 'eggs', productId: 'bonarea-13_6253', name: 'Huevos M rubio estuchado', amount: 12, unit: 'ud',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/huevos-m-rubio-estuchado/13_6253' },
+  { foodId: 'flour', productId: 'bonarea-13_8077', name: 'Harina de trigo', amount: 1, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/harina-de-trigo/13_8077' },
+  { foodId: 'sugar', productId: 'bonarea-13_7620', name: 'Azúcar blanco paquete', amount: 1, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/azucar-blanco-paquete/13_7620' },
+  { foodId: 'salt', productId: 'bonarea-13_7876', name: 'Sal fina', amount: 1, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/sal-fina/13_7876' },
+  { foodId: 'olive-oil', productId: 'bonarea-13_0097930', name: 'Aceite de oliva virgen extra', amount: 3, unit: 'l',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/aceite-de-oliva-virgen-extra/13_0097930' },
+  { foodId: 'sunflower-oil', productId: 'bonarea-13_7696', name: 'Aceite de girasol', amount: 1, unit: 'l',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/aceite-de-girasol/13_7696' },
+  { foodId: 'pasta', productId: 'bonarea-13_7629', name: 'Pasta macarrón pluma', amount: 0.5, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/pasta-macarron-pluma/13_7629' },
+  { foodId: 'lentils', productId: 'bonarea-13_7593', name: 'Lenteja cocida en frasco de cristal', amount: 0.4, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/lenteja-cocida-en-frasco-de-cristal/13_7593' },
+  { foodId: 'chickpeas', productId: 'bonarea-13_6919', name: 'Garbanzos cocidos extra finos', amount: 0.5, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/garbanzos-cocidos-extra-finos/13_6919' },
+  { foodId: 'tomato', productId: 'bonarea-13_7684', name: 'Tomate natural triturado', amount: 0.39, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/tomate-natural-triturado/13_7684' },
+  { foodId: 'oats', productId: 'bonarea-13_9699', name: 'Copos de avena troceados', amount: 0.5, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/copos-de-avena-troceados/13_9699' },
+  { foodId: 'bread', productId: 'bonarea-13_3481', name: 'Pan de molde', amount: 0.46, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/pan-de-molde/13_3481' },
+  { foodId: 'yogurt', productId: 'bonarea-13_3060', name: 'Yogur natural 4 u. de 125 g', amount: 0.5, unit: 'kg',
+    sourceUrl: 'https://www.bonarea-online.com/online/producto/yogur-natural-4-u-de-125-g/13_3060' },
+];
+
+export const BASIC_REFERENCES = { mercadona: MERCADONA_BASICS, consum: CONSUM_BASICS, caprabo: CAPRABO_BASICS,
+  ametller: AMETLLER_BASICS, bonarea: BONAREA_BASICS };
 
 export function captureDay(now = new Date()): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AMETLLER_BASICS, CAPRABO_BASICS, CONSUM_BASICS, MERCADONA_BASICS } from './basic-foods.js';
+import { AMETLLER_BASICS, BONAREA_BASICS, CAPRABO_BASICS, CONSUM_BASICS, MERCADONA_BASICS } from './basic-foods.js';
 import type { ScrapedPrice } from '@bossing/shared';
 
 const mocks = vi.hoisted(() => ({
-  jobs: new Map<string, Record<string, unknown>>(), getPrice: vi.fn(), getConsumPrice: vi.fn(), getCapraboPrice: vi.fn(), getAmetllerPrice: vi.fn(), setPostalCode: vi.fn(), record: vi.fn(),
+  jobs: new Map<string, Record<string, unknown>>(), getPrice: vi.fn(), getConsumPrice: vi.fn(), getCapraboPrice: vi.fn(), getAmetllerPrice: vi.fn(), getBonareaPrice: vi.fn(), setPostalCode: vi.fn(), record: vi.fn(),
 }));
 
 vi.mock('@bossing/scrapers', () => ({ MercadonaScraper: class {
@@ -11,7 +11,8 @@ vi.mock('@bossing/scrapers', () => ({ MercadonaScraper: class {
   getProductPrice = mocks.getPrice;
 }, ConsumScraper: class { getProductPrice = mocks.getConsumPrice; },
   CapraboScraper: class { getProductPrice = mocks.getCapraboPrice; },
-  AmetllerScraper: class { getProductPrice = mocks.getAmetllerPrice; } }));
+  AmetllerScraper: class { getProductPrice = mocks.getAmetllerPrice; },
+  BonareaScraper: class { getProductPrice = mocks.getBonareaPrice; } }));
 
 const fakeDatabase = { scrapingJob: {
   findFirst: async ({ where }: { where: { id: { startsWith: string; endsWith: string } } }) => structuredClone(
@@ -70,6 +71,13 @@ beforeEach(() => {
       source: { provider: 'caprabo-storefront', warehouse: 'public-catalog', url } };
   });
   mocks.record.mockReset().mockResolvedValue(1);
+  mocks.getBonareaPrice.mockReset().mockImplementation(async (productId: string, url: string) => {
+    const reference = BONAREA_BASICS.find(candidate => candidate.productId === productId)!;
+    return { ...quoteFor(MERCADONA_BASICS[0].productId), productId, name: reference.name,
+      supermarket: 'bon\u00c0rea', supermarketId: 'bonarea', unit: reference.unit,
+      pricePerUnit: 1 / reference.amount, packageSize: { amount: reference.amount, unit: reference.unit },
+      source: { provider: 'bonarea-storefront', warehouse: 'public-catalog', url } };
+  });
   mocks.getAmetllerPrice.mockReset().mockImplementation(async (productId: string) => {
     const reference = AMETLLER_BASICS.find(candidate => candidate.productId === productId)!;
     return { ...quoteFor(MERCADONA_BASICS[0].productId), productId, name: reference.name,
@@ -83,6 +91,30 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 describe('Bounded daily capture', () => {
+  it('captures bonArea exact details once per day and exposes its verified packaging in tracking', async () => {
+    expect(await runBasicCapture('bonarea')).toMatchObject({ status: 'complete', recorded: 15, skipped: false });
+    expect(await runBasicCapture('bonarea')).toMatchObject({ status: 'complete', recorded: 15, skipped: true });
+    expect(mocks.getBonareaPrice).toHaveBeenCalledTimes(15);
+    for (const reference of BONAREA_BASICS) expect(mocks.getBonareaPrice).toHaveBeenCalledWith(reference.productId, reference.sourceUrl);
+    expect(mocks.record).toHaveBeenCalledTimes(15);
+    expect(mocks.setPostalCode).not.toHaveBeenCalled();
+    const status = await getBasicCaptureStatus();
+    expect(status.chains.find(chain => chain.chain === 'bonarea')).toMatchObject({
+      current: true, references: 15, context: 'public-catalog', missingFoods: [], latest: { recorded: 15 },
+    });
+  });
+  it('stops bonArea on HTTP 429 and rejects changed packages without recording invented substitutes', async () => {
+    mocks.getBonareaPrice.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '7200' } } });
+    expect(await runBasicCapture('bonarea')).toMatchObject({ status: 'partial', recorded: 0 });
+    expect(await runBasicCapture('bonarea')).toMatchObject({ skipped: true });
+    expect(mocks.getBonareaPrice).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date('2026-01-02T10:00:01Z'));
+    mocks.getBonareaPrice.mockResolvedValueOnce({ ...quoteFor('merc-10382'), productId: BONAREA_BASICS[0].productId,
+      name: BONAREA_BASICS[0].name, packageSize: { amount: 1, unit: 'l' } });
+    expect(await runBasicCapture('bonarea')).toMatchObject({ status: 'partial', recorded: 14 });
+    expect(mocks.record).toHaveBeenCalledTimes(14);
+    expect(await runBasicCapture('consum')).toMatchObject({ status: 'complete', recorded: 15 });
+  });
   it('honors Ametller rate limits independently and resumes the fourteen pinned references after backoff', async () => {
     mocks.getAmetllerPrice.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '7200' } } });
     expect(await runBasicCapture('ametller')).toMatchObject({ status: 'partial', recorded: 0 });
@@ -109,6 +141,7 @@ describe('Bounded daily capture', () => {
     await runBasicCapture('consum');
     await runBasicCapture('caprabo');
     await runBasicCapture('ametller');
+    await runBasicCapture('bonarea');
     const after = await getBasicCaptureStatus();
     expect(after.current).toBe(true);
     expect(after.chains.find(chain => chain.chain === 'consum')).toMatchObject({
