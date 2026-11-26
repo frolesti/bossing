@@ -22,8 +22,8 @@ export const BASIC_FOODS: readonly BasicFood[] = [
   { id: 'yogurt', name: 'Iogurt', specification: 'Natural sense sucre, 6 × 125 g' },
 ];
 
-export const BASIC_CHAINS = ['mercadona', 'consum', 'carrefour', 'dia', 'bonpreu', 'ametller', 'caprabo', 'bonarea'] as const;
-export const ACTIVE_BASIC_CHAINS = ['mercadona', 'consum', 'bonarea', 'caprabo', 'ametller'] as const;
+export const BASIC_CHAINS = ['mercadona', 'consum', 'carrefour', 'dia', 'bonpreu', 'ametller', 'caprabo', 'bonarea', 'condis'] as const;
+export const ACTIVE_BASIC_CHAINS = ['mercadona', 'consum', 'bonarea', 'condis', 'caprabo', 'ametller'] as const;
 
 export interface BasicReference {
   foodId: string;
@@ -167,8 +167,41 @@ export const BONAREA_BASICS: readonly BasicReference[] = [
     sourceUrl: 'https://www.bonarea-online.com/online/producto/yogur-natural-4-u-de-125-g/13_3060' },
 ];
 
+export const CONDIS_BASICS: readonly BasicReference[] = [
+  { foodId: 'milk', productId: 'condis-704004', name: 'LECHE ATO NATURA SEMIDESNATADA 1 L', amount: 1, unit: 'l',
+    sourceUrl: 'https://compraonline.condis.es/leche-ato-natura-semidesnatada-1-l/p/704004/es_ES' },
+  { foodId: 'rice', productId: 'condis-103531', name: 'ARROZ NOMEN EXTRA 1 KG', amount: 1, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/arroz-nomen-extra-1-kg/p/103531/es_ES' },
+  { foodId: 'eggs', productId: 'condis-170607', name: 'HUEVOS CONDIS GALLINA CRIADA EN SUELO M 12 UNIDADES', amount: 12, unit: 'ud',
+    sourceUrl: 'https://compraonline.condis.es/huevos-condis-gallina-criada-en-suelo-m-12-unidades/p/170607/es_ES' },
+  { foodId: 'flour', productId: 'condis-118010', name: 'HARINA TRIGO CONDIS 1 KG', amount: 1, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/harina-trigo-condis-1-kg/p/118010/es_ES' },
+  { foodId: 'sugar', productId: 'condis-101405', name: 'AZÚCAR  EXTRABLANCO 1 KG', amount: 1, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/azucar--extrablanco-1-kg/p/101405/es_ES' },
+  { foodId: 'salt', productId: 'condis-112010', name: 'SAL CONDIS FINA 1 KG', amount: 1, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/sal-condis-fina-1-kg/p/112010/es_ES' },
+  { foodId: 'olive-oil', productId: 'condis-800409', name: 'ACEITE OLIVA CONDIS VIRGEN EXTRA ARBEQUINA 75 CL', amount: 0.75, unit: 'l',
+    sourceUrl: 'https://compraonline.condis.es/aceite-oliva-condis-virgen-extra-arbequina-75-cl/p/800409/es_ES' },
+  { foodId: 'sunflower-oil', productId: 'condis-102016', name: 'ACEITE CONDIS GIRASOL 1 L', amount: 1, unit: 'l',
+    sourceUrl: 'https://compraonline.condis.es/aceite-condis-girasol-1-l/p/102016/es_ES' },
+  { foodId: 'pasta', productId: 'condis-121147', name: 'PASTA CONDIS MACARRONES 500 G', amount: 0.5, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/pasta-condis-macarrones-500-g/p/121147/es_ES' },
+  { foodId: 'lentils', productId: 'condis-511046', name: 'LENTEJAS EXTRA CONDIS COCIDAS 400 G', amount: 0.57, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/lentejas-extra-condis-cocidas-400-g/p/511046/es_ES' },
+  { foodId: 'chickpeas', productId: 'condis-511025', name: 'GARBANZOS LUENGO COCIDOS NATURAL 200 G', amount: 0.3, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/garbanzos-luengo-cocidos-natural-200-g/p/511025/es_ES' },
+  { foodId: 'tomato', productId: 'condis-524200', name: 'TOMATE CIDACOS TRITURADO 400 G', amount: 0.4, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/tomate-cidacos-triturado-400-g/p/524200/es_ES' },
+  { foodId: 'oats', productId: 'condis-121589', name: 'COPOS DIAT RÁDISSON AVENA 500 G', amount: 0.5, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/copos-diat-radisson-avena-500-g/p/121589/es_ES' },
+  { foodId: 'bread', productId: 'condis-213155', name: 'PAN MOLDE CONDIS BLANCO 460 G', amount: 0.46, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/pan-molde-condis-blanco-460-g/p/213155/es_ES' },
+  { foodId: 'yogurt', productId: 'condis-780159', name: 'YOGUR DANONE NATURAL 8 UNIDADES', amount: 0.96, unit: 'kg',
+    sourceUrl: 'https://compraonline.condis.es/yogur-danone-natural-8-unidades/p/780159/es_ES' },
+];
+
 export const BASIC_REFERENCES = { mercadona: MERCADONA_BASICS, consum: CONSUM_BASICS, caprabo: CAPRABO_BASICS,
-  ametller: AMETLLER_BASICS, bonarea: BONAREA_BASICS };
+  ametller: AMETLLER_BASICS, bonarea: BONAREA_BASICS, condis: CONDIS_BASICS };
 
 export function captureDay(now = new Date()): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);

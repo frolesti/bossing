@@ -69,7 +69,7 @@ certifica totals equivalents entre cadenes ni preus per sucursal.
 - [x] Caprabo
 - [x] Ametller Origen (14 aliments; pa de motlle pendent)
 - [x] bonÀrea (15 referències revalidades el 26/11/2026; captura diària integrada)
-- [ ] Condis (15 observacions reals; lector HTML validat, captura diària pendent)
+- [x] Condis (15 referències revalidades el 26/11/2026; captura diària integrada)
 - [ ] Sorli (15 observacions reals de l'assortiment 08338; captura diària pendent)
 - [ ] Veritas (cerca i detall oficials validats; captura diària pendent)
 - [ ] Plusfresc (API oficial amb sessió convidada validada; captura diària pendent)
@@ -204,7 +204,7 @@ de servei, no es repeteix la mateixa espera per cada producte pendent de la
 cistella: queden marcats com a error de font. Els errors propis d'un producte
 (per exemple, HTTP 404) no interrompen la resta de cerques.
 
-El procés diari desa 15 referències de Mercadona, 15 de Consum, 15 de bonÀrea, 15 de Caprabo i 14 d'Ametller Origen,
+El procés diari desa 15 referències de Mercadona, 15 de Consum, 15 de bonÀrea, 15 de Condis, 15 de Caprabo i 14 d'Ametller Origen,
 amb identitat de producte, data original, font, context comercial i format físic.
 Cada combinació de cadena, producte, magatzem i envàs té una sèrie separada.
 Les lectures repetides d'una mateixa observació no creen punts nous; les
@@ -212,7 +212,7 @@ dades de mostra antigues sense procedència no apareixen al gràfic.
 `GET /api/history?days=90` retorna aquestes sèries de catàleg en línia, no
 preus de caixa certificats per sucursal. Comparar no crea més observacions.
 Les dades anteriors es conserven, però les captures noves tenen un límit de
-15 productes per dia i context per a cadascuna de les cinc cadenes actives.
+15 productes per dia i context per a cadascuna de les sis cadenes actives.
 
 ### Captura diària de bàsics
 
@@ -299,8 +299,10 @@ de 3 l i el de Condis de 0,75 l; no es certifiquen totals comparables.
 Els lectors locals han completat lectures reals sense CAPTCHA, però això
 no acredita estabilitat diària. El 26 de novembre s'han revalidat les quinze
 referències de bonÀrea i s'han incorporat al planificador diari, amb el mateix
-límit, control de format i deduplicació que les altres cadenes. Condis i Sorli
-encara tenen l'automatització pendent. bonÀrea i Condis són catàlegs públics
+límit, control de format i deduplicació que les altres cadenes. Condis també
+s'hi incorpora després de revalidar les quinze fitxes el mateix dia; conserva
+el pes net explícit encara que el nom indiqui pes escorregut. Sorli encara
+té l'automatització pendent. bonÀrea i Condis són catàlegs públics
 sense sucursal confirmada.
 Sorli correspon a l'assortiment 08338, no a una botiga física certificada.
 Condis i Sorli disposen de cerca general validada, sense el límit de quinze
@@ -491,11 +493,13 @@ pnpm --filter @bossing/api capture:once  # Una captura manual idempotent
 pnpm --filter @bossing/api capture      # Procés permanent programat
 pnpm --filter @bossing/api exec tsx src/capture.ts --once --chain=bonarea
 pnpm --filter @bossing/api exec tsx src/capture.ts --chain=bonarea
+pnpm --filter @bossing/api exec tsx src/capture.ts --once --chain=condis
+pnpm --filter @bossing/api exec tsx src/capture.ts --chain=condis
 pnpm --filter @bossing/api test
 ```
 
 `--chain=<cadena>` limita la captura manual o el planificador a una de les
-cinc cadenes actives; sense aquest argument es consulten totes. Un nom
+sis cadenes actives; sense aquest argument es consulten totes. Un nom
 desconegut o un argument invàlid falla abans de fer peticions. Això permet
 validar una integració sense repetir captures de la resta. Mercadona, Consum
 i bonÀrea s'executen abans dels lectors amb navegador.

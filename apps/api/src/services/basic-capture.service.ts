@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AmetllerScraper, BonareaScraper, CapraboScraper, ConsumScraper, MercadonaScraper } from '@bossing/scrapers';
+import { AmetllerScraper, BonareaScraper, CapraboScraper, CondisScraper, ConsumScraper, MercadonaScraper } from '@bossing/scrapers';
 import type { ScrapedPrice } from '@bossing/shared';
 import { ACTIVE_BASIC_CHAINS, BASIC_CHAINS, BASIC_FOODS, BASIC_REFERENCES, captureDay, type BasicReference } from './basic-foods.js';
 import { getHistoryDatabase, observationFromQuote, recordPriceObservations } from './price-history.service.js';
@@ -81,7 +81,8 @@ export async function runBasicCapture(chain: ActiveChain = 'mercadona') {
   };
   try {
     const scraper = chain === 'mercadona' ? new MercadonaScraper() : chain === 'consum' ? new ConsumScraper()
-      : chain === 'bonarea' ? new BonareaScraper() : chain === 'caprabo' ? new CapraboScraper() : new AmetllerScraper();
+      : chain === 'bonarea' ? new BonareaScraper() : chain === 'condis' ? new CondisScraper()
+      : chain === 'caprabo' ? new CapraboScraper() : new AmetllerScraper();
     const warehouse = scraper instanceof MercadonaScraper ? await scraper.setPostalCode(postalCode) : 'public-catalog';
     if (result.warehouse && result.warehouse !== warehouse) throw new Error('Pricing warehouse changed during capture');
     result.warehouse = warehouse;
@@ -90,7 +91,8 @@ export async function runBasicCapture(chain: ActiveChain = 'mercadona') {
       if (captureDay() !== date) throw new Error('Capture crossed the commercial date; no backdating');
       let rateLimited = false;
       try {
-        const quote = scraper instanceof CapraboScraper || scraper instanceof AmetllerScraper || scraper instanceof BonareaScraper
+        const quote = scraper instanceof CapraboScraper || scraper instanceof AmetllerScraper ||
+          scraper instanceof BonareaScraper || scraper instanceof CondisScraper
           ? await scraper.getProductPrice(reference.productId, reference.sourceUrl || '')
           : await scraper.getProductPrice(reference.productId);
         if (!referenceMatches(reference, quote)) throw new Error('Product name or packaging changed; review reference');
