@@ -32,6 +32,7 @@ const ShoppingProgressContext = createContext<{
   isComparing: boolean;
   setIsComparing: Dispatch<SetStateAction<boolean>>;
   comparisonRequest: { current: number };
+  comparisonAbort: { current: AbortController | null };
 } | null>(null);
 
 export function ShoppingProgressProvider({ children }: { children: ReactNode }) {
@@ -39,6 +40,7 @@ export function ShoppingProgressProvider({ children }: { children: ReactNode }) 
   const [ready, setReady] = useState(false);
   const [isComparing, setIsComparing] = useState(false);
   const comparisonRequest = useRef(0);
+  const comparisonAbort = useRef<AbortController | null>(null);
 
   useEffect(() => {
     try {
@@ -56,7 +58,7 @@ export function ShoppingProgressProvider({ children }: { children: ReactNode }) 
     try { sessionStorage.setItem('shopping-progress:v1', JSON.stringify(progress)); } catch {}
   }, [progress, ready]);
 
-  return <ShoppingProgressContext.Provider value={{ progress, setProgress, ready, isComparing, setIsComparing, comparisonRequest }}>
+  return <ShoppingProgressContext.Provider value={{ progress, setProgress, ready, isComparing, setIsComparing, comparisonRequest, comparisonAbort }}>
     {children}
   </ShoppingProgressContext.Provider>;
 }

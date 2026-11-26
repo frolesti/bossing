@@ -28,6 +28,7 @@ import { useShoppingList } from '@/context/ShoppingListContext';
 import { useShoppingArea } from '@/context/ShoppingAreaContext';
 import { ShoppingAreaControls, StoreSelection } from '@/components/map/ShoppingAreaControls';
 import { createShoppingPlan, type PriceComparison } from '@/lib/shopping-plan';
+import { readComparisonResponse } from '@/lib/comparison-stream';
 
 // Types
 interface CategoryDefinition {
@@ -48,7 +49,7 @@ type ShoppingStep = typeof steps[number]['id'];
 function ShoppingListContent() {
 
   const { items, storageLoaded, addItem: contextAddItem, updateQuantity, setQuantity, updatePreferences, toggleChecked, removeItem, clearList } = useShoppingList();
-  const { progress, setProgress, ready, isComparing, setIsComparing, comparisonRequest } = useShoppingProgress();
+  const { progress, setProgress, ready, isComparing, setIsComparing, comparisonRequest, comparisonAbort } = useShoppingProgress();
   const area = useShoppingArea();
   const router = useRouter();
   const pathname = usePathname();
@@ -121,6 +122,7 @@ function ShoppingListContent() {
     if (!ready || !storageLoaded || !area.mapsReady || !area.location || area.isSearching || area.isResolvingAddress) return;
     if (!progress.comparisonScope || progress.comparisonScope === comparisonScope) return;
     comparisonRequest.current++;
+    comparisonAbort.current?.abort();
     setComparisons([]);
     setShowComparison(false);
     setIsComparing(false);
@@ -207,6 +209,9 @@ function ShoppingListContent() {
   const compareprices = async () => {
     if (!uncheckedItems.length || !area.location || !area.includedStores.length || area.isSearching || area.isLocating || area.isResolvingAddress) return;
     const requestId = ++comparisonRequest.current;
+    comparisonAbort.current?.abort();
+    const controller = new AbortController();
+    comparisonAbort.current = controller;
     setProgress(previous => ({ ...previous, comparisonScope }));
     
     setIsComparing(true);
@@ -228,19 +233,19 @@ function ShoppingListContent() {
         
         const res = await fetch('http://localhost:3001/api/optimize', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+            signal: controller.signal,
             body: JSON.stringify(payload)
         });
         
         if (requestId !== comparisonRequest.current) return;
-        if (res.ok) {
-            const data = await res.json();
+        await readComparisonResponse(res, (routes, complete, historyStatus) => {
             if (requestId !== comparisonRequest.current) return;
-            if (data.meta?.historyStatus === 'unavailable') {
+            if (historyStatus === 'unavailable') {
               setComparisonError('Comparació disponible, però no s’ha pogut guardar l’històric de preus.');
             }
             
-            const mappedComparisons: PriceComparison[] = data.routes.map((route: any) => ({
+            const mappedComparisons: PriceComparison[] = routes.map(route => ({
               storeId: route.stops[0].supermarket.id,
               address: route.stops[0].supermarket.address,
               distance: route.totalDistance,
@@ -249,7 +254,7 @@ function ShoppingListContent() {
                 subtotal: route.subtotal,
                 comparable: route.comparable === true,
                 status: route.status,
-                items: route.stops[0].items.map((item: any, idx: number) => ({
+                items: route.stops[0].items.map((item, idx) => ({
                     itemId: uncheckedItems[idx].id,
                     productId: item.productId,
                     productName: item.name,
@@ -275,22 +280,24 @@ function ShoppingListContent() {
                 }))
             }));
             
-            // Sort by total price
-            mappedComparisons.sort((a, b) => {
+            setComparisons(previous => (complete ? mappedComparisons : [
+              ...previous.filter(existing => !mappedComparisons.some(next => next.storeId === existing.storeId)),
+              ...mappedComparisons,
+            ]).sort((a, b) => {
               if (a.comparable !== b.comparable) return a.comparable ? -1 : 1;
               return a.comparable && b.comparable ? a.total! - b.total! : 0;
-            });
-            
-            setComparisons(mappedComparisons);
+            }));
             setShowComparison(true);
-          } else {
-            setComparisonError('No s’ha pogut comparar la llista amb els establiments seleccionats.');
-        }
+        });
     } catch (e) {
+        if (controller.signal.aborted) return;
         console.error('Error durant la comparació:', e);
-          if (requestId === comparisonRequest.current) setComparisonError('No es pot connectar amb el comparador.');
+          if (requestId === comparisonRequest.current) setComparisonError('No s’ha completat la comparació. Els resultats rebuts són parcials; torna-ho a provar.');
     } finally {
-          if (requestId === comparisonRequest.current) setIsComparing(false);
+          if (requestId === comparisonRequest.current) {
+            comparisonAbort.current = null;
+            setIsComparing(false);
+          }
     }
   };
 
@@ -681,7 +688,9 @@ function ShoppingListContent() {
         </>}
 
         {step.id === 'comparison' && <>
-        {isComparing && <p role="status" className="flex items-center gap-3 py-8 text-ink-secondary"><Loader2 className="w-5 h-5 animate-spin" />Consultant els preus dels supermercats seleccionats...</p>}
+        {isComparing && <p role="status" className="flex items-center gap-3 py-8 text-ink-secondary"><Loader2 className="w-5 h-5 animate-spin" />
+          Consultant preus: {comparisons.length} de {area.includedStores.length} establiments.
+          Els resultats rebuts ja es poden consultar.</p>}
         {comparisonError && <p role="alert" className="text-sm text-danger-500">{comparisonError}</p>}
         {!isComparing && !showComparison && <button type="button" onClick={() => goToStep('stores')} className="btn-primary gap-2">
           <ArrowLeft className="w-4 h-4" />Revisar supermercats
@@ -795,7 +804,7 @@ function ShoppingListContent() {
                                                 {item.alternatives && item.alternatives.length > 0 && <label className="block text-xs text-ink-secondary mt-2">
                                                   {item.compatibleCount} opcions compatibles consultades
                                                   <select aria-label={`Producte a ${comparison.supermarket}: ${items.find(original => original.id === item.itemId)?.name || item.productName}`}
-                                                    value={item.productId} onChange={event => selectAlternative(comparison.storeId, item.itemId, event.target.value)}
+                                                    disabled={isComparing} value={item.productId} onChange={event => selectAlternative(comparison.storeId, item.itemId, event.target.value)}
                                                     className="input mt-1 w-full min-w-0 text-xs">
                                                     {item.alternatives.map(alternative => <option key={alternative.productId} value={alternative.productId}>
                                                       {alternative.name} · {alternative.pricePerUnit.toFixed(2)} €/{alternative.unit} · {alternative.lineTotal.toFixed(2)} €
@@ -834,7 +843,7 @@ function ShoppingListContent() {
           </div>
         )}
         {showComparison && comparisons.length > 0 && <div className="flex justify-end border-t border-surface-300 pt-5">
-          <button type="button" onClick={() => goToStep('plan')} className="btn-primary gap-2 min-h-[48px]">
+          <button type="button" disabled={isComparing} onClick={() => goToStep('plan')} className="btn-primary gap-2 min-h-[48px]">
             <ShoppingBag className="w-4 h-4" />Preparar la compra<ChevronRight className="w-4 h-4" />
           </button>
         </div>}

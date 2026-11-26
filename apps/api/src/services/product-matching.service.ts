@@ -36,12 +36,21 @@ function words(value: string): string[] {
     .match(/[a-z]+/g)?.map(word => aliases[word] || word) || [];
 }
 
-export function productSearchQuery(query: string, language: 'ca' | 'es'): string {
-  const spanish: Record<string, string> = { llet: 'leche', sencera: 'entera', arros: 'arroz', rodo: 'redondo',
+const spanish: Record<string, string> = { llet: 'leche', sencera: 'entera', arros: 'arroz', rodo: 'redondo',
     ous: 'huevos', farina: 'harina', blat: 'trigo', sucre: 'azucar', oli: 'aceite', verge: 'virgen',
     macarrons: 'macarrones', llenties: 'lentejas', cigrons: 'garbanzos', cuits: 'cocidos',
     tomaquet: 'tomate', triturat: 'triturado', civada: 'avena', flocs: 'copos', pa: 'pan', motlle: 'molde',
     iogurt: 'yogur', aigua: 'agua', sense: 'sin', pols: 'polvo', ecologic: 'ecologico' };
+const sharedSearchWords = new Set(['desnatada', 'semidesnatada', 'lactosa', 'oliva', 'extra',
+  'integral', 'natural', 'basmati', 'sal', 'm', 'l', 'xl']);
+
+export function localSpanishProductQuery(query: string): string | null {
+  const tokens = words(query);
+  return tokens.length && tokens.every(token => spanish[token] || sharedSearchWords.has(token))
+    ? productSearchQuery(query, 'es') : null;
+}
+
+export function productSearchQuery(query: string, language: 'ca' | 'es'): string {
   return words(query).map(token => language === 'es' ? spanish[token] || token : token).join(' ');
 }
 

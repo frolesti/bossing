@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScrapedPrice } from '@bossing/shared';
-import { cheapestCompatibleProduct, compatibleProduct, genericProductQuery } from './product-matching.service.js';
+import { cheapestCompatibleProduct, compatibleProduct, genericProductQuery, localSpanishProductQuery } from './product-matching.service.js';
 
 const milk = (name: string, price: number, amount = 1): ScrapedPrice => ({
   productId: name, name, price, pricePerUnit: price / amount, unit: 'l',
@@ -9,6 +9,11 @@ const milk = (name: string, price: number, amount = 1): ScrapedPrice => ({
 });
 
 describe('Generic grocery comparison across brands', () => {
+  it('translates known staples locally but leaves unknown modifiers for the translator', () => {
+    expect(localSpanishProductQuery('Llet semidesnatada')).toBe('leche semidesnatada');
+    expect(localSpanishProductQuery('Arròs rodó')).toBe('arroz redondo');
+    expect(localSpanishProductQuery('Llet d’ovella')).toBeNull();
+  });
   it.each([
     ['Sucre blanc', 'Azúcar Blanco Paquete'],
     ['Macarrons', 'Macarrón Hacendado'],

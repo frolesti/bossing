@@ -21,7 +21,7 @@ import type { PurchaseLine, ScrapedPrice } from '@bossing/shared';
 import { fileCache } from '../services/cache.service.js';
 import { mapWithConcurrency } from '../services/concurrency.service.js';
 import { getLocalCatalogReferences } from '../services/local-catalog.service.js';
-import { cheapestCompatibleProduct, compatibleProduct, genericProductQuery, productSearchQuery } from '../services/product-matching.service.js';
+import { cheapestCompatibleProduct, compatibleProduct, genericProductQuery, localSpanishProductQuery, productSearchQuery } from '../services/product-matching.service.js';
 import {
   batchTranslateToSpanish,
   getSpanishVariantSync,
@@ -32,6 +32,34 @@ const router: RouterType = Router();
 
 // TTL per a la cache de l'optimitzador (4 hores)
 const OPTIMIZE_CACHE_TTL = 1000 * 60 * 60 * 4;
+const MERCADONA_CACHE_TTL = 1000 * 60 * 60 * 2;
+const pendingSearches = new Map<string, Promise<ScrapedPrice[]>>();
+interface MercadonaSession {
+  reader: MercadonaScraper;
+  warehouse: string;
+}
+const mercadonaSessions = new Map<string, { createdAt: number; reader: Promise<MercadonaSession> }>();
+
+async function getMercadonaReader(postalCode?: string): Promise<MercadonaSession> {
+  if (!postalCode) return { reader: mercadonaScraper, warehouse: 'bcn1' };
+  const cached = mercadonaSessions.get(postalCode);
+  if (cached && Date.now() - cached.createdAt < 2 * 60 * 60 * 1000) return cached.reader;
+
+  const reader = (async () => {
+    const scraper = new MercadonaScraper();
+    const warehouse = await scraper.setPostalCode(postalCode);
+    return { reader: scraper, warehouse };
+  })();
+  mercadonaSessions.delete(postalCode);
+  if (mercadonaSessions.size >= 32) mercadonaSessions.delete(mercadonaSessions.keys().next().value!);
+  mercadonaSessions.set(postalCode, { createdAt: Date.now(), reader });
+  try {
+    return await reader;
+  } catch (error) {
+    if (mercadonaSessions.get(postalCode)?.reader === reader) mercadonaSessions.delete(postalCode);
+    throw error;
+  }
+}
 
 const optimizeRequestSchema = z.object({
   items: z.array(
@@ -249,37 +277,86 @@ router.post('/', async (req, res) => {
       return;
     }
     
-    console.log(`[Optimize] Comparació en viu: ${request.items.length} ítems × ${ACTIVE_SCRAPERS.length} supermercats...`);
+    const streaming = req.get('accept') === 'application/x-ndjson';
+    if (streaming) {
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+    }
+    console.log(`[Optimize] Comparació en viu: ${request.items.length} ítems × ${activeScrapers.length} supermercats...`);
     
     // 1. Obtenir termes de cerca únics
     const uniqueTerms = [...new Set(request.items.map(i => i.name.toLowerCase().trim()))];
     
     // 1.5. Pre-traduir TOTS els termes en batch (1 sola crida a Groq)
     const genericTerms = [...new Set(request.items.filter(item => !item.productId).map(item => item.name.toLowerCase().trim()))];
-    const translationsMap = genericTerms.length ? await batchTranslateToSpanish(genericTerms) : new Map<string, string>();
+    const translationsMap = new Map<string, string | null>();
+    if (activeScrapers.some(source => source.lang === 'es')) {
+      const missingTranslations: string[] = [];
+      for (const term of genericTerms) {
+        const local = localSpanishProductQuery(term);
+        if (local) translationsMap.set(term, local);
+        else missingTranslations.push(term);
+      }
+      if (missingTranslations.length) {
+        for (const [term, translation] of await batchTranslateToSpanish(missingTranslations)) translationsMap.set(term, translation);
+      }
+    }
     console.log(`[Optimize] Traduccions: ${[...translationsMap.entries()].filter(([,v]) => v).map(([k,v]) => `"${k}"→"${v}"`).join(', ') || '(cap)'}`);
     
     // 2. Per cada scraper, cercar tots els termes en paral·lel (amb CACHE)
     const scraperResultsMap = new Map<string, Map<string, ScrapedPrice[]>>();
     const sourceErrors = new Map<string, Set<string>>();
+    let completedChains = 0;
     
-    await mapWithConcurrency(activeScrapers, 3, async ({ scraper, name, lang }) => {
+    const apiSources = new Set(['Mercadona', 'Consum', 'La Sirena', 'Plusfresc']);
+    const scraperWork = [...activeScrapers].sort((a, b) => Number(apiSources.has(b.name)) - Number(apiSources.has(a.name)));
+    await mapWithConcurrency(scraperWork, 3, async ({ scraper, name, lang }) => {
+      if (res.destroyed) return;
       const resultsPerTerm = new Map<string, ScrapedPrice[]>();
       const failedTerms = new Set<string>();
       sourceErrors.set(name, failedTerms);
-      const mercadona = name === 'Mercadona' ? new MercadonaScraper() : null;
-      if (mercadona && request.postalCode) {
+      let unavailable = false;
+      const recordFailure = (term: string, error: unknown) => {
+        failedTerms.add(term);
+        const failure = error as { name?: string; code?: string; response?: { status?: number } } | null;
+        const status = failure?.response?.status;
+        if (failure?.name === 'TimeoutError' ||
+          ['ECONNABORTED', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND'].includes(failure?.code || '') ||
+          status === 401 || status === 403 || status === 429 || status !== undefined && status >= 500) {
+          unavailable = true;
+        }
+      };
+      const complete = () => {
+        scraperResultsMap.set(name, resultsPerTerm);
+        completedChains++;
+        if (streaming && !res.destroyed) {
+          res.write(JSON.stringify({ type: 'routes', routes: projectRoutes([buildChainRoute(name)]),
+            completedChains, totalChains: activeScrapers.length }) + '\n');
+        }
+      };
+      let mercadona: MercadonaScraper | null = null;
+      let warehouse: string | undefined;
+      if (name === 'Mercadona') {
         try {
-          await mercadona.setPostalCode(request.postalCode);
+          const session = await getMercadonaReader(request.postalCode);
+          mercadona = session.reader;
+          warehouse = session.warehouse;
         } catch (error) {
           console.warn('[Optimize] Mercadona postal-code source failed:', error);
           uniqueTerms.forEach(term => failedTerms.add(term));
-          scraperResultsMap.set(name, resultsPerTerm);
+          complete();
           return;
         }
       }
 
       for (const term of uniqueTerms) {
+        if (res.destroyed) break;
+        if (unavailable) {
+          failedTerms.add(term);
+          continue;
+        }
         const termItems = request.items.filter(item => item.name.toLowerCase().trim() === term);
         const catalog = getLocalCatalogReferences(chainId(name));
         if (catalog.length && termItems.every(item => catalog.some(reference => reference.productId === item.productId))) {
@@ -294,7 +371,7 @@ router.post('/', async (req, res) => {
             }
             resultsPerTerm.set(term, quotes);
           } catch (error) {
-            failedTerms.add(term);
+            recordFailure(term, error);
             console.warn(`[Optimize] ${name} official detail failed:`, error instanceof Error ? error.message : error);
           }
           continue;
@@ -306,7 +383,7 @@ router.post('/', async (req, res) => {
               const quotes = await Promise.all(ids.map(id => mercadona.getProductPrice(id)));
               resultsPerTerm.set(term, quotes);
             } catch (error) {
-              failedTerms.add(term);
+              recordFailure(term, error);
               console.warn('[Optimize] Mercadona product source failed:', error);
             }
           }
@@ -315,12 +392,20 @@ router.post('/', async (req, res) => {
         // Traduir el terme si el supermercat és castellà (usant la pre-traducció)
         const discoveryTerm = termItems.every(item => item.productId) ? genericProductQuery(term) : term;
         const actualSearchTerm = productSearchQuery(lang === 'es' ? translationsMap.get(discoveryTerm) || discoveryTerm : discoveryTerm, lang);
-        const cacheKey = `opt:v5:${name}:${request.postalCode || 'unverified-zone'}:${actualSearchTerm}`;
+        const cacheKey = mercadona
+          ? `opt:v6:${name}:${request.postalCode || 'unverified-zone'}:${warehouse}:${actualSearchTerm}`
+          : `opt:v5:${name}:${request.postalCode || 'unverified-zone'}:${actualSearchTerm}`;
+        const ttl = mercadona ? MERCADONA_CACHE_TTL : OPTIMIZE_CACHE_TTL;
+        const freshMercadonaQuotes = (quotes: ScrapedPrice[]) => quotes.length > 0 && quotes.every(quote => {
+          const age = Date.now() - new Date(quote.scrapedAt).getTime();
+          return quote.source?.provider === 'mercadona-rest' && quote.source.warehouse === warehouse &&
+            age >= 0 && age < MERCADONA_CACHE_TTL;
+        });
 
         // Check cache first
-        if (!mercadona && fileCache.isValid(cacheKey, OPTIMIZE_CACHE_TTL)) {
+        if (fileCache.isValid(cacheKey, ttl)) {
           const cached = fileCache.get<ScrapedPrice[]>(cacheKey);
-          if (cached) {
+          if (cached && (!mercadona || freshMercadonaQuotes(cached.data))) {
             resultsPerTerm.set(term, cached.data);
             continue;
           }
@@ -329,30 +414,43 @@ router.post('/', async (req, res) => {
         try {
           const discoveryReader = name === 'bon\u00c0rea' ? bonareaScraper : name === 'Condis' ? condisScraper
             : name === 'Sorli' ? sorliScraper : name === 'Veritas' ? veritasScraper : null;
-          const results = discoveryReader
-            ? await discoveryReader.searchProducts(actualSearchTerm, productName => compatibleProduct(term, productName))
-            : await (mercadona || scraper).searchProducts(actualSearchTerm);
+          const pendingKey = `${cacheKey}:${term}`;
+          let pending = pendingSearches.get(pendingKey);
+          if (!pending) {
+            pending = (async () => {
+              const results = discoveryReader
+                ? await discoveryReader.searchProducts(actualSearchTerm, productName => compatibleProduct(term, productName))
+                : await (mercadona || scraper).searchProducts(actualSearchTerm);
+              if (!mercadona || freshMercadonaQuotes(results)) fileCache.set(cacheKey, results);
+              return results;
+            })();
+            pendingSearches.set(pendingKey, pending);
+          }
+          let results: ScrapedPrice[];
+          try {
+            results = await pending;
+          } finally {
+            if (pendingSearches.get(pendingKey) === pending) pendingSearches.delete(pendingKey);
+          }
           resultsPerTerm.set(term, results);
-          // Cache the results
-          if (!mercadona) fileCache.set(cacheKey, results);
           if (actualSearchTerm !== term) {
             console.log(`[Optimize] ${name}: "${term}" → cerca "${actualSearchTerm}" (${results.length} resultats)`);
           }
         } catch (e) {
           console.warn(`[Optimize] ${name} ha fallat per "${actualSearchTerm}":`, e instanceof Error ? e.message : e);
           resultsPerTerm.set(term, e && typeof e === 'object' && 'partialResults' in e && Array.isArray(e.partialResults) ? e.partialResults : []);
-          failedTerms.add(term);
+          recordFailure(term, e);
         }
       }
 
-      scraperResultsMap.set(name, resultsPerTerm);
+      complete();
       return undefined;
     });
     
     console.log(`[Optimize] Cerques completades en ${Date.now() - startTime}ms`);
     
     // 3. Construir comparació per supermercat
-    const chainRoutes = activeScrapers.map(({ name: supermarketName }) => {
+    function buildChainRoute(supermarketName: string) {
       const scraperResults = scraperResultsMap.get(supermarketName);
       const lines: PurchaseLine[] = [];
       const itemsList: any[] = [];
@@ -437,16 +535,22 @@ router.post('/', async (req, res) => {
           distanceFromPrevious: 0,
         }],
       };
-    });
+    }
+    const chainRoutes = activeScrapers.map(({ name }) => buildChainRoute(name));
     
-    const routes = request.stores ? request.stores.map(store => {
-      const route = chainRoutes.find(candidate => chainId(candidate.stops[0].supermarket.name) === store.chain)!;
+    function projectRoutes(chains: typeof chainRoutes) {
+      return request.stores ? request.stores.filter(store =>
+        chains.some(candidate => chainId(candidate.stops[0].supermarket.name) === store.chain),
+      ).map(store => {
+      const route = chains.find(candidate => chainId(candidate.stops[0].supermarket.name) === store.chain)!;
       const distance = calculateDistance(request.location, store);
       return {
         ...route, totalDistance: distance, pricingScope: 'online-catalog',
         stops: [{ ...route.stops[0], supermarket: { ...store, placeId: store.id }, distanceFromPrevious: distance }],
       };
-    }) : chainRoutes.map(route => ({ ...route, pricingScope: 'online-catalog' }));
+      }) : chains.map(route => ({ ...route, pricingScope: 'online-catalog' }));
+    }
+    const routes = projectRoutes(chainRoutes);
 
     // Ordenar: amb resultats primer, després per preu
     routes.sort((a, b) => {
@@ -469,7 +573,7 @@ router.post('/', async (req, res) => {
     
     console.log(`[Optimize] Completat: ${validRoutes.length} supermercats amb resultats (${elapsed}ms)`);
     
-    res.json({
+    const payload = {
       request: {
         itemCount: request.items.length,
         maxRadius: request.maxRadius,
@@ -481,13 +585,20 @@ router.post('/', async (req, res) => {
         scraperCount: activeScrapers.length,
         duration: elapsed,
       },
-    });
+    };
+    if (res.destroyed) return;
+    if (streaming) res.end(JSON.stringify({ type: 'complete', ...payload }) + '\n');
+    else res.json(payload);
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: 'Invalid basket request', details: error.flatten() });
       return;
     }
     console.error('Error optimizing route:', error);
+    if (res.headersSent) {
+      if (!res.destroyed) res.end(JSON.stringify({ type: 'error', error: 'Error calculating optimal route' }) + '\n');
+      return;
+    }
     res.status(500).json({ error: 'Error calculating optimal route' });
   }
 });
